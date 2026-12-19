@@ -1,0 +1,1635 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>ISSF 10m Air Rifle Digital Scoring Machine</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700;800&display=swap" rel="stylesheet" />
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', 'sans-serif'],
+            mono: ['JetBrains Mono', 'monospace'],
+          },
+        },
+      },
+    };
+  </script>
+  <style>
+    body {
+      background-color: #060a12;
+      color: #f1f5f9;
+      -webkit-tap-highlight-color: transparent;
+      overscroll-behavior-y: contain;
+    }
+    /* Custom subtle scrollbars for shot list */
+    .custom-scroll::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    .custom-scroll::-webkit-scrollbar-track {
+      background: #0f172a;
+      border-radius: 4px;
+    }
+    .custom-scroll::-webkit-scrollbar-thumb {
+      background: #334155;
+      border-radius: 4px;
+    }
+    .custom-scroll::-webkit-scrollbar-thumb:hover {
+      background: #475569;
+    }
+    @keyframes flashGreen {
+      0% { box-shadow: inset 0 0 0 6px rgba(16, 185, 129, 0.95); }
+      100% { box-shadow: inset 0 0 0 0px rgba(16, 185, 129, 0); }
+    }
+    .capture-flash {
+      animation: flashGreen 0.65s ease-out;
+    }
+  </style>
+</head>
+<body class="min-h-screen font-sans antialiased selection:bg-cyan-500/30 selection:text-cyan-200">
+
+  <!-- Toast Notification Banner -->
+  <div id="toast" class="fixed top-4 left-1/2 -translate-x-1/2 z-50 pointer-events-none opacity-0 transition-all duration-300 transform -translate-y-2">
+    <div id="toastInner" class="px-4 py-2.5 rounded-xl bg-slate-900/95 border border-cyan-500/50 text-cyan-100 text-sm font-semibold shadow-2xl backdrop-blur flex items-center gap-2">
+      <span id="toastDot" class="w-2.5 h-2.5 rounded-full bg-cyan-400"></span>
+      <span id="toastMsg">Ready</span>
+    </div>
+  </div>
+
+  <!-- Clear Session Confirmation Modal -->
+  <div id="confirmModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/75 backdrop-blur-sm p-4">
+    <div class="bg-slate-900 border border-slate-700 rounded-2xl max-w-sm w-full p-5 shadow-2xl">
+      <h3 class="text-lg font-bold text-white mb-1">Clear All Shots?</h3>
+      <p class="text-sm text-slate-400 mb-5">This will erase all recorded shots and reset the current match session. This action cannot be undone.</p>
+      <div class="flex justify-end gap-2.5">
+        <button id="cancelClearBtn" class="px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-sm font-semibold transition">Cancel</button>
+        <button id="confirmClearBtn" class="px-4 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-sm font-semibold transition">Clear Session</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Main App Container -->
+  <div class="max-w-7xl mx-auto px-3 sm:px-5 py-3 sm:py-4 space-y-3 sm:space-y-4">
+
+    <!-- Header & SIUS/Meyton Live Score Banner -->
+    <header class="bg-slate-900/90 border border-slate-800 rounded-2xl p-3 sm:p-4 shadow-xl">
+      <div class="flex flex-wrap items-center justify-between gap-2 pb-3 mb-3 border-b border-slate-800/80">
+        <div class="flex items-center gap-2.5">
+          <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-cyan-500 to-blue-600 flex items-center justify-center shadow-lg shadow-cyan-500/20">
+            <svg class="w-5 h-5 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2">
+              <circle cx="12" cy="12" r="9" />
+              <circle cx="12" cy="12" r="5" />
+              <circle cx="12" cy="12" r="1.5" fill="currentColor" />
+            </svg>
+          </div>
+          <div>
+            <h1 class="text-base sm:text-lg font-extrabold tracking-tight text-white leading-tight">ISSF 10m Air Rifle Scorer</h1>
+            <p class="text-[11px] sm:text-xs text-slate-400 font-medium">4.5mm Optical Auto-Scanner • Decimal & Clock Telemetry</p>
+          </div>
+        </div>
+        <div class="flex items-center gap-2">
+          <button id="demoScanBtn" class="px-3 py-2 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-amber-300 text-xs sm:text-sm font-semibold transition active:scale-95">
+            + Demo Scan
+          </button>
+          <button id="toggleCameraPanelBtn" class="px-3 py-2 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/40 text-cyan-300 text-xs sm:text-sm font-semibold transition active:scale-95">
+            Hide Scanner
+          </button>
+        </div>
+      </div>
+
+      <!-- SIUS-Style Telemetry Strip -->
+      <div class="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
+        <!-- Last Shot -->
+        <div class="col-span-2 sm:col-span-2 bg-slate-950/90 border border-slate-800 rounded-xl p-3 flex items-center justify-between">
+          <div>
+            <div class="text-[11px] uppercase tracking-wider font-semibold text-slate-400">Last Shot</div>
+            <div class="flex items-baseline gap-2 mt-0.5">
+              <span id="bannerLastScore" class="font-mono text-3xl sm:text-4xl font-extrabold text-cyan-400">--.-</span>
+              <span id="bannerLastX" class="hidden px-1.5 py-0.5 rounded-md bg-amber-500/20 border border-amber-400/50 text-amber-300 font-mono text-xs font-bold">X</span>
+            </div>
+          </div>
+          <div class="text-right flex flex-col items-end">
+            <div class="flex items-center gap-1.5">
+              <span id="bannerLastArrow" class="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-slate-900 border border-slate-700 text-cyan-300 text-lg font-bold">•</span>
+              <span id="bannerLastClock" class="font-mono text-sm sm:text-base font-bold text-slate-200">--:--</span>
+            </div>
+            <div id="bannerLastMag" class="font-mono text-xs text-slate-400 mt-1">r = 0.00 mm</div>
+          </div>
+        </div>
+
+        <!-- Total Score -->
+        <div class="bg-slate-950/90 border border-slate-800 rounded-xl p-3 flex flex-col justify-center">
+          <div class="text-[11px] uppercase tracking-wider font-semibold text-slate-400">Total Score</div>
+          <div id="bannerTotalDec" class="font-mono text-2xl sm:text-3xl font-extrabold text-emerald-400 mt-0.5">0.0</div>
+          <div id="bannerTotalInt" class="font-mono text-xs text-slate-400">Int: 0</div>
+        </div>
+
+        <!-- Shot Count & Inner Tens -->
+        <div class="bg-slate-950/90 border border-slate-800 rounded-xl p-3 flex flex-col justify-center">
+          <div class="text-[11px] uppercase tracking-wider font-semibold text-slate-400">Shots / X</div>
+          <div class="flex items-baseline gap-2 mt-0.5">
+            <span id="bannerShotCount" class="font-mono text-2xl sm:text-3xl font-extrabold text-white">0</span>
+            <span class="text-slate-600 font-mono text-lg">/</span>
+            <span id="bannerInnerTens" class="font-mono text-xl sm:text-2xl font-bold text-amber-400">0X</span>
+          </div>
+          <div class="text-[11px] text-slate-400">Inner 10 ≥ 10.2</div>
+        </div>
+
+        <!-- Average -->
+        <div class="col-span-2 sm:col-span-1 bg-slate-950/90 border border-slate-800 rounded-xl p-3 flex flex-col justify-center">
+          <div class="text-[11px] uppercase tracking-wider font-semibold text-slate-400">Average</div>
+          <div id="bannerAverage" class="font-mono text-2xl sm:text-3xl font-extrabold text-sky-400 mt-0.5">0.00</div>
+          <div id="bannerSeriesInfo" class="text-[11px] text-slate-400">Series 1 (0/10)</div>
+        </div>
+      </div>
+    </header>
+
+    <!-- Live Continuous Video Camera Scanner Panel -->
+    <section id="cameraPanel" class="bg-slate-900/90 border border-slate-800 rounded-2xl p-3 sm:p-4 shadow-xl">
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-center">
+        <!-- Viewfinder -->
+        <div class="lg:col-span-7">
+          <div id="viewfinderWrap" class="relative w-full aspect-[4/3] sm:aspect-video bg-black rounded-xl overflow-hidden border border-slate-700 shadow-inner">
+            <video id="cameraVideo" class="w-full h-full object-cover" playsinline autoplay muted></video>
+            <canvas id="overlayCanvas" class="absolute inset-0 w-full h-full pointer-events-none"></canvas>
+
+            <!-- Idle / Error Placeholder -->
+            <div id="cameraPlaceholder" class="absolute inset-0 flex flex-col items-center justify-center p-5 text-center bg-slate-950/90">
+              <div class="w-12 h-12 rounded-2xl bg-slate-900 border border-slate-700 flex items-center justify-center mb-3 text-cyan-400">
+                <svg class="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z" />
+                  <circle cx="12" cy="13" r="3" />
+                </svg>
+              </div>
+              <p id="cameraStatusText" class="text-sm font-semibold text-slate-200 max-w-md">Tap "Start Camera" to scan 10m ISSF paper targets continuously.</p>
+              <p id="cameraSubText" class="text-xs text-slate-400 mt-1 max-w-sm">Hold the paper card against a bright window or light (Backlit Mode) and align the black 30.5mm bullseye inside the cyan ring.</p>
+              <button id="startCameraHeroBtn" class="mt-4 px-5 py-2.5 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white text-sm font-bold shadow-lg shadow-cyan-600/25 transition active:scale-95">
+                Start Rear Camera
+              </button>
+            </div>
+
+            <!-- Live State Badge -->
+            <div id="scanStateBadge" class="hidden absolute top-3 left-3 px-3 py-1.5 rounded-lg bg-slate-950/85 border border-slate-700 backdrop-blur text-xs font-mono font-bold flex items-center gap-2">
+              <span id="scanStateDot" class="w-2 h-2 rounded-full bg-amber-400 animate-pulse"></span>
+              <span id="scanStateLabel" class="text-slate-100">WAITING FOR TARGET</span>
+            </div>
+
+            <!-- Live Telemetry Mini Pill -->
+            <div id="liveCvPill" class="hidden absolute bottom-3 left-3 right-3 flex items-center justify-between gap-2 px-3 py-1.5 rounded-lg bg-slate-950/80 border border-slate-800 backdrop-blur text-[11px] font-mono text-slate-300">
+              <span id="cvScaleInfo">Scale: -- px/mm</span>
+              <span id="cvHoleInfo">Hole: Searching...</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Scanner Controls -->
+        <div class="lg:col-span-5 space-y-3">
+          <div class="flex flex-wrap gap-2">
+            <button id="startStopCamBtn" class="flex-1 min-w-[130px] px-4 py-2.5 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white text-sm font-bold transition active:scale-95">
+              Start Camera
+            </button>
+            <button id="snapCaptureBtn" disabled class="flex-1 min-w-[130px] px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 disabled:pointer-events-none text-white text-sm font-bold transition active:scale-95">
+              Snap / Force Log
+            </button>
+          </div>
+
+          <button id="readyNextBtn" class="hidden w-full px-4 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-sm font-extrabold transition active:scale-95">
+            Card Swapped — Ready for Next Shot
+          </button>
+
+          <!-- Detection Mode & Sensitivity -->
+          <div class="bg-slate-950/80 border border-slate-800 rounded-xl p-3 space-y-3">
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-xs font-semibold text-slate-300">Lighting Mode</span>
+              <div class="inline-flex rounded-lg bg-slate-900 p-0.5 border border-slate-800">
+                <button id="modeBacklitBtn" class="px-2.5 py-1 rounded-md text-xs font-semibold bg-cyan-600 text-white transition">Backlit / Bright</button>
+                <button id="modeDarkBgBtn" class="px-2.5 py-1 rounded-md text-xs font-semibold text-slate-400 hover:text-white transition">Dark BG</button>
+              </div>
+            </div>
+
+            <div>
+              <div class="flex justify-between text-xs mb-1">
+                <span class="font-semibold text-slate-300">Hole Detection Sensitivity</span>
+                <span id="sensitivityVal" class="font-mono text-cyan-400 font-bold">55%</span>
+              </div>
+              <input id="sensitivitySlider" type="range" min="15" max="90" value="55" class="w-full accent-cyan-500 h-2 bg-slate-800 rounded-lg cursor-pointer" />
+            </div>
+
+            <!-- Hardware Torch & Zoom (shown if supported by Android Chrome) -->
+            <div id="hwControlsRow" class="hidden pt-2 border-t border-slate-800/80 flex flex-wrap items-center gap-3">
+              <button id="torchBtn" class="hidden px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-semibold text-slate-200 transition">
+                🔦 Torch: OFF
+              </button>
+              <div id="zoomWrap" class="hidden flex-1 flex items-center gap-2">
+                <span class="text-xs text-slate-400 font-semibold">Zoom</span>
+                <input id="zoomSlider" type="range" min="1" max="4" step="0.1" value="1" class="flex-1 accent-cyan-500 h-1.5 bg-slate-800 rounded-lg" />
+                <span id="zoomVal" class="font-mono text-xs text-cyan-300 w-9 text-right">1.0x</span>
+              </div>
+            </div>
+          </div>
+
+          <p class="text-[11px] text-slate-400 leading-relaxed">
+            <strong class="text-slate-300">Auto-Scan Flow:</strong> Align the 30.5mm black aiming mark inside the cyan guide. Hold steady for 0.5s to lock &amp; auto-log the 4.5mm shot, then remove the card to arm for the next target.
+          </p>
+        </div>
+      </div>
+    </section>
+
+    <!-- Main Side-by-Side Workspace: Digital Target Plot + Shot Data List -->
+    <main class="grid grid-cols-1 lg:grid-cols-12 gap-3 sm:gap-4">
+
+      <!-- Left: Interactive ISSF 10m Air Rifle Target Plot -->
+      <section class="lg:col-span-7 bg-slate-900/90 border border-slate-800 rounded-2xl p-3 sm:p-4 shadow-xl flex flex-col">
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+          <div>
+            <h2 class="text-sm sm:text-base font-bold text-white">ISSF 10m Air Rifle Target Plot</h2>
+            <p class="text-[11px] text-slate-400">Exact ring proportions (10=0.5mm, 4=30.5mm, 1=45.5mm) • 4.5mm scaled pellets</p>
+          </div>
+          <div class="flex items-center gap-1.5">
+            <!-- Zoom Selector -->
+            <div class="inline-flex rounded-lg bg-slate-950 p-0.5 border border-slate-800 text-xs font-mono">
+              <button data-zoom="1" class="target-zoom-btn px-2 py-1 rounded-md bg-cyan-600 text-white font-bold">1x</button>
+              <button data-zoom="1.6" class="target-zoom-btn px-2 py-1 rounded-md text-slate-400 hover:text-white">1.6x</button>
+              <button data-zoom="2.6" class="target-zoom-btn px-2 py-1 rounded-md text-slate-400 hover:text-white">2.6x</button>
+            </div>
+            <!-- Manual Tap Mode -->
+            <button id="manualModeBtn" class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-semibold text-slate-300 transition">
+              + Tap to Add: OFF
+            </button>
+          </div>
+        </div>
+
+        <!-- Responsive Square Canvas Container -->
+        <div id="targetCanvasWrap" class="relative w-full aspect-square max-w-[560px] mx-auto bg-[#e8e3d5] rounded-2xl overflow-hidden border-2 border-slate-700 shadow-2xl cursor-crosshair">
+          <canvas id="targetCanvas" class="w-full h-full block"></canvas>
+          <div id="manualHintBadge" class="hidden absolute bottom-2.5 left-1/2 -translate-x-1/2 px-3 py-1 rounded-full bg-slate-950/90 border border-cyan-500/50 text-cyan-300 text-[11px] font-semibold pointer-events-none whitespace-nowrap">
+            Tap anywhere on target to plot a 4.5mm shot
+          </div>
+        </div>
+
+        <!-- Legend -->
+        <div class="mt-3 flex flex-wrap items-center justify-center gap-x-4 gap-y-1.5 text-[11px] text-slate-400">
+          <span class="flex items-center gap-1.5"><span class="w-3 h-3 rounded-full bg-cyan-400 border border-slate-900 inline-block"></span> Latest Shot</span>
+          <span class="flex items-center gap-1.5"><span class="w-3 h-3 rounded-full bg-amber-400/90 border border-slate-900 inline-block"></span> Previous Shots (4.5mm)</span>
+          <span class="flex items-center gap-1.5"><span class="w-3 h-0.5 bg-rose-500 inline-block"></span> MPI Crosshair</span>
+          <span class="flex items-center gap-1.5"><span class="w-3 h-3 rounded-full border border-dashed border-rose-400 inline-block"></span> Mean Group Radius</span>
+        </div>
+      </section>
+
+      <!-- Right: Side-by-Side Shot Data List -->
+      <section class="lg:col-span-5 bg-slate-900/90 border border-slate-800 rounded-2xl p-3 sm:p-4 shadow-xl flex flex-col max-h-[660px]">
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+          <div>
+            <h2 class="text-sm sm:text-base font-bold text-white">Shot Telemetry List</h2>
+            <p class="text-[11px] text-slate-400">Decimal score, radial magnitude &amp; clock direction</p>
+          </div>
+          <div class="flex items-center gap-1.5">
+            <button id="undoBtn" class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-semibold text-slate-200 transition active:scale-95">Undo</button>
+            <button id="exportCsvBtn" class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-semibold text-cyan-300 transition active:scale-95">CSV</button>
+            <button id="clearBtn" class="px-2.5 py-1.5 rounded-lg bg-rose-950/60 hover:bg-rose-900/70 border border-rose-800/70 text-xs font-semibold text-rose-300 transition active:scale-95">Clear</button>
+          </div>
+        </div>
+
+        <!-- Table -->
+        <div class="flex-1 overflow-y-auto custom-scroll rounded-xl border border-slate-800 bg-slate-950/70">
+          <table class="w-full text-left border-collapse">
+            <thead class="sticky top-0 bg-slate-900/95 backdrop-blur border-b border-slate-800 text-[11px] uppercase tracking-wider text-slate-400">
+              <tr>
+                <th class="py-2.5 px-2.5 font-semibold">#</th>
+                <th class="py-2.5 px-2 font-semibold">Score</th>
+                <th class="py-2.5 px-2 font-semibold">Mag (mm)</th>
+                <th class="py-2.5 px-2 font-semibold">Direction</th>
+                <th class="py-2.5 px-2 text-right font-semibold">Del</th>
+              </tr>
+            </thead>
+            <tbody id="shotTableBody" class="divide-y divide-slate-800/70 text-xs sm:text-sm font-mono">
+              <tr>
+                <td colspan="5" class="py-10 text-center text-slate-500 font-sans text-sm">
+                  No shots recorded yet.<br/>
+                  <span class="text-xs text-slate-500">Scan a target, tap "+ Demo Scan", or enable "+ Tap to Add".</span>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </main>
+
+    <!-- Group Analytics & ISSF Series Breakdown -->
+    <section class="grid grid-cols-1 md:grid-cols-12 gap-3 sm:gap-4">
+      <!-- Group Size & MPI Card -->
+      <div class="md:col-span-7 bg-slate-900/90 border border-slate-800 rounded-2xl p-4 shadow-xl">
+        <h3 class="text-sm sm:text-base font-bold text-white mb-3">Group Size &amp; Mean Point of Impact (MPI)</h3>
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div class="bg-slate-950/80 border border-slate-800 rounded-xl p-3">
+            <div class="text-[11px] uppercase tracking-wider text-slate-400 font-semibold">Mean Group Radius</div>
+            <div id="statMeanRadius" class="font-mono text-2xl font-extrabold text-rose-400 mt-1">0.00 mm</div>
+            <div class="text-[11px] text-slate-500 mt-0.5">Avg distance from MPI</div>
+          </div>
+          <div class="bg-slate-950/80 border border-slate-800 rounded-xl p-3">
+            <div class="text-[11px] uppercase tracking-wider text-slate-400 font-semibold">Max Group Spread</div>
+            <div id="statMaxSpread" class="font-mono text-2xl font-extrabold text-amber-400 mt-1">0.00 mm</div>
+            <div class="text-[11px] text-slate-500 mt-0.5">Extreme center-to-center</div>
+          </div>
+          <div class="bg-slate-950/80 border border-slate-800 rounded-xl p-3">
+            <div class="text-[11px] uppercase tracking-wider text-slate-400 font-semibold">MPI Offset</div>
+            <div id="statMpiClock" class="font-mono text-lg font-extrabold text-cyan-400 mt-1">Center</div>
+            <div id="statMpiCoords" class="font-mono text-[11px] text-slate-400 mt-0.5">dx: 0.00, dy: 0.00 mm</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 10-Shot Series Breakdown -->
+      <div class="md:col-span-5 bg-slate-900/90 border border-slate-800 rounded-2xl p-4 shadow-xl">
+        <h3 class="text-sm sm:text-base font-bold text-white mb-3">ISSF 10-Shot Series</h3>
+        <div id="seriesContainer" class="grid grid-cols-2 sm:grid-cols-3 gap-2">
+          <div class="bg-slate-950/80 border border-slate-800 rounded-xl p-2.5 text-center">
+            <div class="text-[11px] text-slate-400 font-semibold">Series 1</div>
+            <div class="font-mono text-lg font-bold text-slate-500 mt-0.5">--.-</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+  </div>
+
+  <!-- Offscreen Canvas for Computer Vision Processing -->
+  <canvas id="cvCanvas" class="hidden"></canvas>
+
+  <script>
+    /**
+     * =========================================================================
+     * ISSF 10m AIR RIFLE DIGITAL SCORING MACHINE
+     * Exact ISSF Geometry, Decimal Scoring, Clock Notation & Pure JS Canvas CV
+     * =========================================================================
+     */
+
+    // 1. Official ISSF 10m Air Rifle Target Constants (in millimeters)
+    const ISSF = {
+      PELLET_DIAMETER: 4.5,
+      PELLET_RADIUS: 2.25,
+      BLACK_DIAMETER: 30.5,       // 4-ring outer diameter (black aiming mark)
+      BLACK_RADIUS: 15.25,
+      OUTER_1_DIAMETER: 45.5,     // 1-ring outer diameter
+      OUTER_1_RADIUS: 22.75,
+      // Ring outside diameters from 10 down to 1
+      RINGS: [
+        { num: 10, diam: 0.5 },
+        { num: 9,  diam: 5.5 },
+        { num: 8,  diam: 10.5 },
+        { num: 7,  diam: 15.5 },
+        { num: 6,  diam: 20.5 },
+        { num: 5,  diam: 25.5 },
+        { num: 4,  diam: 30.5 },
+        { num: 3,  diam: 35.5 },
+        { num: 2,  diam: 40.5 },
+        { num: 1,  diam: 45.5 },
+      ],
+    };
+
+    // 2. Application State
+    const state = {
+      shots: [],                  // Array of { id, dx, dy, r, score, intScore, isX, clockStr, arrowDeg, source }
+      selectedShotId: null,
+      targetZoom: 1,
+      manualMode: false,
+      cameraActive: false,
+      stream: null,
+      videoTrack: null,
+      torchOn: false,
+      lightingMode: 'backlit',    // 'backlit' | 'darkbg'
+      sensitivity: 55,            // 15..90
+      // Auto-scan state machine: 'WAITING' | 'LOCKING' | 'SWAP_CARD'
+      scanState: 'WAITING',
+      lockFrames: 0,
+      lockRequired: 6,
+      lastCandidate: null,        // { dx, dy, r, pxPerMm, cx, cy, rBlack, hx, hy, hRad }
+      missingFrames: 0,
+      cvTimer: null,
+      audioCtx: null,
+    };
+
+    // 3. DOM References
+    const el = {
+      toast: document.getElementById('toast'),
+      toastMsg: document.getElementById('toastMsg'),
+      toastDot: document.getElementById('toastDot'),
+      confirmModal: document.getElementById('confirmModal'),
+      cancelClearBtn: document.getElementById('cancelClearBtn'),
+      confirmClearBtn: document.getElementById('confirmClearBtn'),
+
+      bannerLastScore: document.getElementById('bannerLastScore'),
+      bannerLastX: document.getElementById('bannerLastX'),
+      bannerLastArrow: document.getElementById('bannerLastArrow'),
+      bannerLastClock: document.getElementById('bannerLastClock'),
+      bannerLastMag: document.getElementById('bannerLastMag'),
+      bannerTotalDec: document.getElementById('bannerTotalDec'),
+      bannerTotalInt: document.getElementById('bannerTotalInt'),
+      bannerShotCount: document.getElementById('bannerShotCount'),
+      bannerInnerTens: document.getElementById('bannerInnerTens'),
+      bannerAverage: document.getElementById('bannerAverage'),
+      bannerSeriesInfo: document.getElementById('bannerSeriesInfo'),
+
+      cameraPanel: document.getElementById('cameraPanel'),
+      toggleCameraPanelBtn: document.getElementById('toggleCameraPanelBtn'),
+      viewfinderWrap: document.getElementById('viewfinderWrap'),
+      cameraVideo: document.getElementById('cameraVideo'),
+      overlayCanvas: document.getElementById('overlayCanvas'),
+      cameraPlaceholder: document.getElementById('cameraPlaceholder'),
+      cameraStatusText: document.getElementById('cameraStatusText'),
+      cameraSubText: document.getElementById('cameraSubText'),
+      startCameraHeroBtn: document.getElementById('startCameraHeroBtn'),
+      startStopCamBtn: document.getElementById('startStopCamBtn'),
+      snapCaptureBtn: document.getElementById('snapCaptureBtn'),
+      readyNextBtn: document.getElementById('readyNextBtn'),
+      demoScanBtn: document.getElementById('demoScanBtn'),
+
+      scanStateBadge: document.getElementById('scanStateBadge'),
+      scanStateDot: document.getElementById('scanStateDot'),
+      scanStateLabel: document.getElementById('scanStateLabel'),
+      liveCvPill: document.getElementById('liveCvPill'),
+      cvScaleInfo: document.getElementById('cvScaleInfo'),
+      cvHoleInfo: document.getElementById('cvHoleInfo'),
+
+      modeBacklitBtn: document.getElementById('modeBacklitBtn'),
+      modeDarkBgBtn: document.getElementById('modeDarkBgBtn'),
+      sensitivitySlider: document.getElementById('sensitivitySlider'),
+      sensitivityVal: document.getElementById('sensitivityVal'),
+      hwControlsRow: document.getElementById('hwControlsRow'),
+      torchBtn: document.getElementById('torchBtn'),
+      zoomWrap: document.getElementById('zoomWrap'),
+      zoomSlider: document.getElementById('zoomSlider'),
+      zoomVal: document.getElementById('zoomVal'),
+
+      targetCanvasWrap: document.getElementById('targetCanvasWrap'),
+      targetCanvas: document.getElementById('targetCanvas'),
+      manualModeBtn: document.getElementById('manualModeBtn'),
+      manualHintBadge: document.getElementById('manualHintBadge'),
+      shotTableBody: document.getElementById('shotTableBody'),
+      undoBtn: document.getElementById('undoBtn'),
+      exportCsvBtn: document.getElementById('exportCsvBtn'),
+      clearBtn: document.getElementById('clearBtn'),
+
+      statMeanRadius: document.getElementById('statMeanRadius'),
+      statMaxSpread: document.getElementById('statMaxSpread'),
+      statMpiClock: document.getElementById('statMpiClock'),
+      statMpiCoords: document.getElementById('statMpiCoords'),
+      seriesContainer: document.getElementById('seriesContainer'),
+
+      cvCanvas: document.getElementById('cvCanvas'),
+    };
+
+    // =========================================================================
+    // 4. ISSF SCORING & CLOCK DIRECTION MATH
+    // =========================================================================
+
+    /**
+     * Computes exact ISSF 10m Air Rifle decimal score from radial distance r (mm).
+     * 10.0 to 10.9 covers 0.00 to 2.50 mm (0.25 mm per 0.1 point).
+     */
+    function calculateIssfScore(r) {
+      if (r > 25.0) return 0.0;
+      const raw = Math.floor((11.0 - r / 2.5) * 10) / 10;
+      return Math.min(10.9, Math.max(0.0, raw));
+    }
+
+    /**
+     * Converts (dx, dy) in mm (dy > 0 is UP / 12 o'clock) into clock notation & arrow angle.
+     */
+    function getClockDirection(dx, dy) {
+      const r = Math.hypot(dx, dy);
+      if (r < 0.25) {
+        return { clockStr: 'Center', arrowGlyph: '●', arrowDeg: 0, isCenter: true };
+      }
+      // Clockwise angle from 12 o'clock (0 deg = Up, 90 = Right, 180 = Down, 270 = Left)
+      const angleDeg = ((Math.atan2(dx, dy) * 180) / Math.PI + 360) % 360;
+      // Round to nearest 30 minutes (15 degrees)
+      const totalHalfHours = Math.round(angleDeg / 15) % 24;
+      let hour = Math.floor(totalHalfHours / 2);
+      if (hour === 0) hour = 12;
+      const mins = (totalHalfHours % 2) === 1 ? '30' : '00';
+      const clockStr = `${hour}:${mins}`;
+
+      // 8-way directional arrow glyph
+      const arrows = ['↑', '↗', '→', '↘', '↓', '↙', '←', '↖'];
+      const arrowIdx = Math.round(angleDeg / 45) % 8;
+      return {
+        clockStr,
+        arrowGlyph: arrows[arrowIdx],
+        arrowDeg: angleDeg,
+        isCenter: false,
+      };
+    }
+
+    /**
+     * Logs a new shot at (dx, dy) in mm.
+     */
+    function addShot(dx, dy, source = 'scan') {
+      const r = Math.hypot(dx, dy);
+      const score = calculateIssfScore(r);
+      const intScore = Math.floor(score);
+      const isX = score >= 10.2;
+      const dir = getClockDirection(dx, dy);
+
+      const shot = {
+        id: Date.now() + Math.random(),
+        dx: Number(dx.toFixed(2)),
+        dy: Number(dy.toFixed(2)),
+        r: Number(r.toFixed(2)),
+        score: Number(score.toFixed(1)),
+        intScore,
+        isX,
+        clockStr: dir.clockStr,
+        arrowGlyph: dir.arrowGlyph,
+        arrowDeg: dir.arrowDeg,
+        isCenter: dir.isCenter,
+        source,
+      };
+
+      state.shots.push(shot);
+      state.selectedShotId = shot.id;
+      playBeep(score);
+      updateAllUI();
+      showToast(`Shot #${state.shots.length}: ${shot.score.toFixed(1)}${isX ? ' X' : ''} (${shot.clockStr})`, isX ? 'emerald' : 'cyan');
+    }
+
+    // Subtle Web Audio API beep (no external files)
+    function playBeep(score) {
+      try {
+        if (!state.audioCtx) {
+          const AudioCtx = window.AudioContext || window.webkitAudioContext;
+          if (!AudioCtx) return;
+          state.audioCtx = new AudioCtx();
+        }
+        if (state.audioCtx.state === 'suspended') {
+          state.audioCtx.resume();
+        }
+        const osc = state.audioCtx.createOscillator();
+        const gain = state.audioCtx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(score >= 10.0 ? 1046.5 : 740, state.audioCtx.currentTime);
+        gain.gain.setValueAtTime(0.12, state.audioCtx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.001, state.audioCtx.currentTime + 0.16);
+        osc.connect(gain);
+        gain.connect(state.audioCtx.destination);
+        osc.start();
+        osc.stop(state.audioCtx.currentTime + 0.17);
+      } catch (e) {
+        // Ignore audio errors if blocked
+      }
+    }
+
+    // Toast helper
+    let toastTimer = null;
+    function showToast(msg, color = 'cyan') {
+      el.toastMsg.textContent = msg;
+      el.toastDot.className = `w-2.5 h-2.5 rounded-full ${
+        color === 'emerald' ? 'bg-emerald-400' : color === 'amber' ? 'bg-amber-400' : color === 'rose' ? 'bg-rose-400' : 'bg-cyan-400'
+      }`;
+      el.toast.classList.remove('opacity-0', '-translate-y-2');
+      el.toast.classList.add('opacity-100', 'translate-y-0');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => {
+        el.toast.classList.add('opacity-0', '-translate-y-2');
+        el.toast.classList.remove('opacity-100', 'translate-y-0');
+      }, 2200);
+    }
+
+    // =========================================================================
+    // 5. GROUP ANALYTICS & UI RENDERING
+    // =========================================================================
+
+    function computeGroupStats() {
+      const n = state.shots.length;
+      if (n === 0) {
+        return { totalDec: 0, totalInt: 0, avg: 0, innerTens: 0, mpiX: 0, mpiY: 0, meanRadius: 0, maxSpread: 0 };
+      }
+      let totalDec = 0, totalInt = 0, innerTens = 0, sumX = 0, sumY = 0;
+      for (const s of state.shots) {
+        totalDec += s.score;
+        totalInt += s.intScore;
+        if (s.isX) innerTens++;
+        sumX += s.dx;
+        sumY += s.dy;
+      }
+      const mpiX = sumX / n;
+      const mpiY = sumY / n;
+
+      // Mean Group Radius (average distance from MPI)
+      let sumDistMpi = 0;
+      for (const s of state.shots) {
+        sumDistMpi += Math.hypot(s.dx - mpiX, s.dy - mpiY);
+      }
+      const meanRadius = sumDistMpi / n;
+
+      // Max Group Spread (extreme center-to-center spread)
+      let maxSpread = 0;
+      for (let i = 0; i < n; i++) {
+        for (let j = i + 1; j < n; j++) {
+          const d = Math.hypot(state.shots[i].dx - state.shots[j].dx, state.shots[i].dy - state.shots[j].dy);
+          if (d > maxSpread) maxSpread = d;
+        }
+      }
+
+      return {
+        totalDec,
+        totalInt,
+        avg: totalDec / n,
+        innerTens,
+        mpiX,
+        mpiY,
+        meanRadius,
+        maxSpread,
+      };
+    }
+
+    function updateAllUI() {
+      const stats = computeGroupStats();
+      const n = state.shots.length;
+      const last = n > 0 ? state.shots[n - 1] : null;
+
+      // Top Live Score Banner
+      if (last) {
+        el.bannerLastScore.textContent = last.score.toFixed(1);
+        el.bannerLastX.classList.toggle('hidden', !last.isX);
+        el.bannerLastArrow.textContent = last.arrowGlyph;
+        el.bannerLastClock.textContent = last.clockStr;
+        el.bannerLastMag.textContent = `r = ${last.r.toFixed(2)} mm (${last.dx >= 0 ? '+' : ''}${last.dx.toFixed(1)}, ${last.dy >= 0 ? '+' : ''}${last.dy.toFixed(1)})`;
+      } else {
+        el.bannerLastScore.textContent = '--.-';
+        el.bannerLastX.classList.add('hidden');
+        el.bannerLastArrow.textContent = '•';
+        el.bannerLastClock.textContent = '--:--';
+        el.bannerLastMag.textContent = 'r = 0.00 mm';
+      }
+
+      el.bannerTotalDec.textContent = stats.totalDec.toFixed(1);
+      el.bannerTotalInt.textContent = `Int: ${stats.totalInt}`;
+      el.bannerShotCount.textContent = n;
+      el.bannerInnerTens.textContent = `${stats.innerTens}X`;
+      el.bannerAverage.textContent = n > 0 ? stats.avg.toFixed(2) : '0.00';
+
+      const currentSeriesIdx = Math.floor(Math.max(0, n - 1) / 10) + 1;
+      const shotsInCurSeries = n === 0 ? 0 : ((n - 1) % 10) + 1;
+      el.bannerSeriesInfo.textContent = `Series ${currentSeriesIdx} (${shotsInCurSeries}/10)`;
+
+      // Group Analytics
+      el.statMeanRadius.textContent = `${stats.meanRadius.toFixed(2)} mm`;
+      el.statMaxSpread.textContent = `${stats.maxSpread.toFixed(2)} mm`;
+      const mpiDir = getClockDirection(stats.mpiX, stats.mpiY);
+      el.statMpiClock.textContent = n > 0 ? `${mpiDir.arrowGlyph} ${mpiDir.clockStr}` : 'Center';
+      el.statMpiCoords.textContent = `dx: ${stats.mpiX >= 0 ? '+' : ''}${stats.mpiX.toFixed(2)}, dy: ${stats.mpiY >= 0 ? '+' : ''}${stats.mpiY.toFixed(2)} mm`;
+
+      // Series Breakdown (10-shot series)
+      const numSeries = Math.max(1, Math.ceil(n / 10));
+      let seriesHtml = '';
+      for (let s = 0; s < numSeries; s++) {
+        const slice = state.shots.slice(s * 10, (s + 1) * 10);
+        const sTotal = slice.reduce((acc, item) => acc + item.score, 0);
+        seriesHtml += `
+          <div class="bg-slate-950/80 border border-slate-800 rounded-xl p-2.5 text-center">
+            <div class="text-[11px] text-slate-400 font-semibold">Series ${s + 1} (${slice.length}/10)</div>
+            <div class="font-mono text-lg font-bold ${slice.length > 0 ? 'text-emerald-400' : 'text-slate-500'} mt-0.5">
+              ${slice.length > 0 ? sTotal.toFixed(1) : '--.-'}
+            </div>
+          </div>`;
+      }
+      el.seriesContainer.innerHTML = seriesHtml;
+
+      // Shot Data Table (newest on top)
+      if (n === 0) {
+        el.shotTableBody.innerHTML = `
+          <tr>
+            <td colspan="5" class="py-10 text-center text-slate-500 font-sans text-sm">
+              No shots recorded yet.<br/>
+              <span class="text-xs text-slate-500">Scan a target, tap "+ Demo Scan", or enable "+ Tap to Add".</span>
+            </td>
+          </tr>`;
+      } else {
+        let rowsHtml = '';
+        for (let i = n - 1; i >= 0; i--) {
+          const s = state.shots[i];
+          const isSelected = s.id === state.selectedShotId;
+          const isLatest = i === n - 1;
+          rowsHtml += `
+            <tr data-id="${s.id}" class="shot-row cursor-pointer transition ${
+              isSelected ? 'bg-cyan-500/15' : 'hover:bg-slate-800/60'
+            }">
+              <td class="py-2.5 px-2.5 text-slate-400 font-bold">${i + 1}${isLatest ? '<span class="ml-1 text-[10px] text-cyan-400">●</span>' : ''}</td>
+              <td class="py-2.5 px-2 font-extrabold ${s.score >= 10.0 ? 'text-emerald-400' : s.score >= 9.0 ? 'text-amber-300' : 'text-slate-200'}">
+                ${s.score.toFixed(1)}${s.isX ? '<span class="ml-1 text-[10px] text-amber-400">X</span>' : ''}
+              </td>
+              <td class="py-2.5 px-2 text-slate-300">${s.r.toFixed(2)}</td>
+              <td class="py-2.5 px-2 text-cyan-300 whitespace-nowrap">
+                <span class="inline-block w-4 text-center">${s.arrowGlyph}</span> ${s.clockStr}
+              </td>
+              <td class="py-2.5 px-2 text-right">
+                <button data-del="${s.id}" class="del-shot-btn px-2 py-1 rounded-md bg-slate-800 hover:bg-rose-600/80 text-slate-400 hover:text-white text-xs transition" title="Delete shot">✕</button>
+              </td>
+            </tr>`;
+        }
+        el.shotTableBody.innerHTML = rowsHtml;
+      }
+
+      drawTargetPlot(stats);
+    }
+
+    // =========================================================================
+    // 6. HIGH-DPI ISSF 10m AIR RIFLE TARGET CANVAS RENDERER
+    // =========================================================================
+
+    function drawTargetPlot(stats = computeGroupStats()) {
+      const canvas = el.targetCanvas;
+      const rect = el.targetCanvasWrap.getBoundingClientRect();
+      const dpr = window.devicePixelRatio || 1;
+      const size = Math.max(200, Math.floor(rect.width));
+      canvas.width = size * dpr;
+      canvas.height = size * dpr;
+
+      const ctx = canvas.getContext('2d');
+      ctx.scale(dpr, dpr);
+
+      const cx = size / 2;
+      const cy = size / 2;
+      // Full card shows 52mm diameter at 1x zoom (45.5mm 1-ring + margin)
+      const viewDiamMm = 52.0 / state.targetZoom;
+      const pxPerMm = size / viewDiamMm;
+
+      // Paper card background (authentic warm ISSF cream/off-white)
+      ctx.fillStyle = '#ebe6d8';
+      ctx.fillRect(0, 0, size, size);
+
+      // Subtle paper border
+      ctx.strokeStyle = 'rgba(0,0,0,0.08)';
+      ctx.lineWidth = 1;
+      ctx.strokeRect(1, 1, size - 2, size - 2);
+
+      // Draw black aiming mark (4-ring outer diameter = 30.5mm)
+      ctx.beginPath();
+      ctx.arc(cx, cy, ISSF.BLACK_RADIUS * pxPerMm, 0, Math.PI * 2);
+      ctx.fillStyle = '#18181b';
+      ctx.fill();
+
+      // Draw all ISSF rings (1 to 9)
+      for (const ring of ISSF.RINGS) {
+        const radPx = (ring.diam / 2) * pxPerMm;
+        ctx.beginPath();
+        ctx.arc(cx, cy, radPx, 0, Math.PI * 2);
+        if (ring.num === 10) {
+          // 10-ring is a 0.5mm white dot in the center
+          ctx.fillStyle = '#f8fafc';
+          ctx.fill();
+        } else {
+          ctx.strokeStyle = ring.num >= 4 ? 'rgba(248,250,252,0.85)' : 'rgba(24,24,27,0.85)';
+          ctx.lineWidth = Math.max(0.75, 0.18 * pxPerMm);
+          ctx.stroke();
+        }
+      }
+
+      // Draw Ring Numbers (1 through 8) on 4 axes
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      const fontSize = Math.max(8, Math.min(14, 1.35 * pxPerMm));
+      ctx.font = `700 ${fontSize}px Inter, sans-serif`;
+
+      for (let num = 1; num <= 8; num++) {
+        // Midpoint between ring `num` and ring `num + 1`
+        const outerR = ISSF.RINGS.find(r => r.num === num).diam / 2;
+        const innerR = ISSF.RINGS.find(r => r.num === num + 1).diam / 2;
+        const midR = ((outerR + innerR) / 2) * pxPerMm;
+        ctx.fillStyle = num >= 4 ? 'rgba(248,250,252,0.8)' : 'rgba(24,24,27,0.8)';
+
+        ctx.fillText(String(num), cx + midR, cy);
+        ctx.fillText(String(num), cx - midR, cy);
+        ctx.fillText(String(num), cx, cy - midR);
+        ctx.fillText(String(num), cx, cy + midR);
+      }
+
+      // Draw Mean Group Radius dashed circle & MPI Crosshair (if >= 2 shots)
+      if (state.shots.length >= 2) {
+        const mpiPxX = cx + stats.mpiX * pxPerMm;
+        const mpiPxY = cy - stats.mpiY * pxPerMm;
+        const meanRadPx = stats.meanRadius * pxPerMm;
+
+        // Dashed group radius circle
+        ctx.save();
+        ctx.beginPath();
+        ctx.setLineDash([5, 4]);
+        ctx.arc(mpiPxX, mpiPxY, meanRadPx, 0, Math.PI * 2);
+        ctx.strokeStyle = 'rgba(244, 63, 94, 0.85)';
+        ctx.lineWidth = 1.75;
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // Draw all 4.5mm Pellet Holes
+      const pelletRadPx = ISSF.PELLET_RADIUS * pxPerMm;
+      const n = state.shots.length;
+
+      for (let i = 0; i < n; i++) {
+        const s = state.shots[i];
+        const sx = cx + s.dx * pxPerMm;
+        const sy = cy - s.dy * pxPerMm;
+        const isLatest = i === n - 1;
+        const isSelected = s.id === state.selectedShotId;
+
+        // Pellet hole body
+        ctx.beginPath();
+        ctx.arc(sx, sy, pelletRadPx, 0, Math.PI * 2);
+        if (isLatest) {
+          ctx.fillStyle = 'rgba(34, 211, 238, 0.82)';
+          ctx.strokeStyle = '#083344';
+          ctx.lineWidth = 2;
+        } else if (isSelected) {
+          ctx.fillStyle = 'rgba(16, 185, 129, 0.82)';
+          ctx.strokeStyle = '#022c22';
+          ctx.lineWidth = 2;
+        } else {
+          ctx.fillStyle = 'rgba(251, 191, 36, 0.72)';
+          ctx.strokeStyle = '#451a03';
+          ctx.lineWidth = 1.3;
+        }
+        ctx.fill();
+        ctx.stroke();
+
+        // Shot Number inside pellet
+        ctx.fillStyle = '#020617';
+        ctx.font = `800 ${Math.max(8, Math.min(13, pelletRadPx * 0.95))}px JetBrains Mono, monospace`;
+        ctx.fillText(String(i + 1), sx, sy + 0.5);
+      }
+
+      // Draw MPI Crosshair on top so it's always visible
+      if (state.shots.length >= 2) {
+        const mpiPxX = cx + stats.mpiX * pxPerMm;
+        const mpiPxY = cy - stats.mpiY * pxPerMm;
+        const crossLen = 8;
+
+        ctx.beginPath();
+        ctx.moveTo(mpiPxX - crossLen, mpiPxY);
+        ctx.lineTo(mpiPxX + crossLen, mpiPxY);
+        ctx.moveTo(mpiPxX, mpiPxY - crossLen);
+        ctx.lineTo(mpiPxX, mpiPxY + crossLen);
+        ctx.strokeStyle = '#f43f5e';
+        ctx.lineWidth = 2.2;
+        ctx.stroke();
+      }
+    }
+
+    // =========================================================================
+    // 7. CONTINUOUS VIDEO CAMERA & PURE JS CANVAS COMPUTER VISION
+    // =========================================================================
+
+    async function startCamera() {
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        el.cameraStatusText.textContent = 'Camera API Unavailable';
+        el.cameraSubText.textContent = 'Please open this app over HTTPS (or localhost) in Android Chrome to access the rear camera.';
+        showToast('Camera requires HTTPS or localhost', 'rose');
+        return;
+      }
+
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({
+          video: {
+            facingMode: { ideal: 'environment' },
+            width: { ideal: 1280 },
+            height: { ideal: 720 },
+          },
+          audio: false,
+        });
+
+        state.stream = stream;
+        state.videoTrack = stream.getVideoTracks()[0];
+        el.cameraVideo.srcObject = stream;
+        await el.cameraVideo.play();
+
+        state.cameraActive = true;
+        state.scanState = 'WAITING';
+        state.lockFrames = 0;
+        state.missingFrames = 0;
+
+        el.cameraPlaceholder.classList.add('hidden');
+        el.scanStateBadge.classList.remove('hidden');
+        el.liveCvPill.classList.remove('hidden');
+        el.startStopCamBtn.textContent = 'Stop Camera';
+        el.startStopCamBtn.classList.replace('bg-cyan-600', 'bg-slate-700');
+        el.startStopCamBtn.classList.replace('hover:bg-cyan-500', 'hover:bg-slate-600');
+        el.snapCaptureBtn.disabled = false;
+
+        setupHardwareControls(state.videoTrack);
+        startCvLoop();
+        showToast('Rear camera active — align target', 'cyan');
+      } catch (err) {
+        el.cameraStatusText.textContent = 'Camera Permission Denied or Unavailable';
+        el.cameraSubText.textContent = 'Grant camera permission in your browser settings, or use "+ Demo Scan" / "+ Tap to Add" to test scoring.';
+        showToast('Could not access camera', 'rose');
+      }
+    }
+
+    function stopCamera() {
+      if (state.cvTimer) {
+        clearInterval(state.cvTimer);
+        state.cvTimer = null;
+      }
+      if (state.stream) {
+        state.stream.getTracks().forEach(t => t.stop());
+        state.stream = null;
+        state.videoTrack = null;
+      }
+      state.cameraActive = false;
+      state.torchOn = false;
+      el.cameraVideo.srcObject = null;
+      el.cameraPlaceholder.classList.remove('hidden');
+      el.scanStateBadge.classList.add('hidden');
+      el.liveCvPill.classList.add('hidden');
+      el.readyNextBtn.classList.add('hidden');
+      el.hwControlsRow.classList.add('hidden');
+      el.startStopCamBtn.textContent = 'Start Camera';
+      el.startStopCamBtn.classList.replace('bg-slate-700', 'bg-cyan-600');
+      el.startStopCamBtn.classList.replace('hover:bg-slate-600', 'hover:bg-cyan-500');
+      el.snapCaptureBtn.disabled = true;
+
+      const oCtx = el.overlayCanvas.getContext('2d');
+      oCtx.clearRect(0, 0, el.overlayCanvas.width, el.overlayCanvas.height);
+    }
+
+    function setupHardwareControls(track) {
+      if (!track || typeof track.getCapabilities !== 'function') return;
+      try {
+        const caps = track.getCapabilities();
+        let anyHw = false;
+
+        if (caps.torch) {
+          el.torchBtn.classList.remove('hidden');
+          anyHw = true;
+        } else {
+          el.torchBtn.classList.add('hidden');
+        }
+
+        if (caps.zoom) {
+          el.zoomWrap.classList.remove('hidden');
+          el.zoomSlider.min = caps.zoom.min || 1;
+          el.zoomSlider.max = Math.min(caps.zoom.max || 4, 5);
+          el.zoomSlider.step = caps.zoom.step || 0.1;
+          el.zoomSlider.value = track.getSettings().zoom || 1;
+          el.zoomVal.textContent = `${Number(el.zoomSlider.value).toFixed(1)}x`;
+          anyHw = true;
+        } else {
+          el.zoomWrap.classList.add('hidden');
+        }
+
+        el.hwControlsRow.classList.toggle('hidden', !anyHw);
+      } catch (e) {
+        // Hardware capabilities not supported
+      }
+    }
+
+    /**
+     * Runs the real-time CV loop at ~12 fps on an offscreen 240x240 square ROI.
+     */
+    function startCvLoop() {
+      if (state.cvTimer) clearInterval(state.cvTimer);
+      const ROI_SIZE = 240;
+      el.cvCanvas.width = ROI_SIZE;
+      el.cvCanvas.height = ROI_SIZE;
+      const cvCtx = el.cvCanvas.getContext('2d', { willReadFrequently: true });
+
+      state.cvTimer = setInterval(() => {
+        if (!state.cameraActive || el.cameraVideo.readyState < 2) return;
+
+        const vw = el.cameraVideo.videoWidth;
+        const vh = el.cameraVideo.videoHeight;
+        if (!vw || !vh) return;
+
+        // Crop central square region covering ~72% of the shortest video dimension
+        const cropSize = Math.floor(Math.min(vw, vh) * 0.72);
+        const sx = Math.floor((vw - cropSize) / 2);
+        const sy = Math.floor((vh - cropSize) / 2);
+
+        cvCtx.drawImage(el.cameraVideo, sx, sy, cropSize, cropSize, 0, 0, ROI_SIZE, ROI_SIZE);
+        const imgData = cvCtx.getImageData(0, 0, ROI_SIZE, ROI_SIZE);
+        const result = processTargetFrame(imgData.data, ROI_SIZE, ROI_SIZE);
+
+        handleScanStateMachine(result);
+        drawViewfinderOverlay(result, ROI_SIZE);
+      }, 85); // ~12 fps
+    }
+
+    /**
+     * Pure JS Computer Vision:
+     * 1. Finds the 30.5mm black aiming mark circle -> calibrates pxPerMm = R_black / 15.25.
+     * 2. Searches for circular 4.5mm pellet hole matching expected area (±45%) & circularity.
+     */
+    function processTargetFrame(rgba, w, h) {
+      const len = w * h;
+      const gray = new Uint8Array(len);
+      let sumLum = 0;
+      for (let i = 0; i < len; i++) {
+        const idx = i * 4;
+        const lum = (rgba[idx] * 77 + rgba[idx + 1] * 150 + rgba[idx + 2] * 29) >> 8;
+        gray[i] = lum;
+        sumLum += lum;
+      }
+      const meanLum = sumLum / len;
+
+      // Adaptive threshold for the dark 30.5mm black aiming mark
+      const darkThresh = Math.max(30, Math.min(135, meanLum * 0.62));
+
+      // Connected components (BFS) for the black bullseye near the center
+      const visited = new Uint8Array(len);
+      const cxGuide = w / 2;
+      const cyGuide = h / 2;
+      const maxCenterDist = w * 0.22;
+
+      let bestBull = null;
+      const queue = new Int32Array(len);
+
+      // Step by 2px to seed blobs quickly
+      for (let y = Math.floor(h * 0.15); y < Math.floor(h * 0.85); y += 2) {
+        for (let x = Math.floor(w * 0.15); x < Math.floor(w * 0.85); x += 2) {
+          const p = y * w + x;
+          if (visited[p] || gray[p] > darkThresh) continue;
+
+          let head = 0, tail = 0;
+          queue[tail++] = p;
+          visited[p] = 1;
+
+          let area = 0, sumX = 0, sumY = 0;
+          let minX = x, maxX = x, minY = y, maxY = y;
+
+          while (head < tail) {
+            const cur = queue[head++];
+            const cy = (cur / w) | 0;
+            const cx = cur - cy * w;
+            area++;
+            sumX += cx;
+            sumY += cy;
+            if (cx < minX) minX = cx;
+            if (cx > maxX) maxX = cx;
+            if (cy < minY) minY = cy;
+            if (cy > maxY) maxY = cy;
+
+            // 4-neighbors
+            if (cx > 1 && !visited[cur - 1] && gray[cur - 1] <= darkThresh) { visited[cur - 1] = 1; queue[tail++] = cur - 1; }
+            if (cx < w - 2 && !visited[cur + 1] && gray[cur + 1] <= darkThresh) { visited[cur + 1] = 1; queue[tail++] = cur + 1; }
+            if (cy > 1 && !visited[cur - w] && gray[cur - w] <= darkThresh) { visited[cur - w] = 1; queue[tail++] = cur - w; }
+            if (cy < h - 2 && !visited[cur + w] && gray[cur + w] <= darkThresh) { visited[cur + w] = 1; queue[tail++] = cur + w; }
+          }
+
+          // Validate bullseye size (radius between 16% and 42% of ROI)
+          const bw = maxX - minX + 1;
+          const bh = maxY - minY + 1;
+          const aspect = bw / bh;
+          const estR = Math.sqrt(area / Math.PI);
+          const centX = sumX / area;
+          const centY = sumY / area;
+          const distFromCenter = Math.hypot(centX - cxGuide, centY - cyGuide);
+
+          if (
+            estR >= w * 0.15 &&
+            estR <= w * 0.42 &&
+            aspect >= 0.78 &&
+            aspect <= 1.28 &&
+            distFromCenter <= maxCenterDist
+          ) {
+            if (!bestBull || area > bestBull.area) {
+              bestBull = { cx: centX, cy: centY, rBlack: estR, area };
+            }
+          }
+        }
+      }
+
+      if (!bestBull) {
+        return { foundTarget: false, foundHole: false };
+      }
+
+      // Calibrate scale: 30.5mm black circle => radius 15.25mm
+      const pxPerMm = bestBull.rBlack / ISSF.BLACK_RADIUS;
+      const expectedHoleR = ISSF.PELLET_RADIUS * pxPerMm;
+      const expectedHoleArea = Math.PI * expectedHoleR * expectedHoleR;
+      const minHoleArea = expectedHoleArea * 0.55;
+      const maxHoleArea = expectedHoleArea * 1.45;
+
+      // Compute average luminance inside black aiming mark and in white ring zone
+      const sensFactor = (state.sensitivity - 50) * 0.8; // -28 to +32
+      const brightHoleThresh = Math.min(235, Math.max(70, darkThresh + 48 - sensFactor));
+      const darkHoleInWhiteThresh = Math.max(25, Math.min(145, meanLum * 0.58 + sensFactor));
+
+      // Search for 4.5mm pellet hole inside 24.5mm radius from bullseye center
+      const searchR = Math.min(w * 0.48, 24.5 * pxPerMm);
+      const holeVisited = new Uint8Array(len);
+      let bestHole = null;
+
+      const x0 = Math.max(2, Math.floor(bestBull.cx - searchR));
+      const x1 = Math.min(w - 3, Math.ceil(bestBull.cx + searchR));
+      const y0 = Math.max(2, Math.floor(bestBull.cy - searchR));
+      const y1 = Math.min(h - 3, Math.ceil(bestBull.cy + searchR));
+
+      for (let y = y0; y <= y1; y++) {
+        for (let x = x0; x <= x1; x++) {
+          const p = y * w + x;
+          if (holeVisited[p]) continue;
+
+          const distFromBull = Math.hypot(x - bestBull.cx, y - bestBull.cy);
+          if (distFromBull > searchR) continue;
+
+          const insideBlack = distFromBull < bestBull.rBlack - 1.5;
+          const outsideBlack = distFromBull > bestBull.rBlack + 2.0;
+
+          let isHolePixel = false;
+          if (state.lightingMode === 'backlit') {
+            isHolePixel = (insideBlack && gray[p] >= brightHoleThresh) || (outsideBlack && gray[p] <= darkHoleInWhiteThresh);
+          } else {
+            // Dark BG mode: dark hole in white rings, or high-contrast tear in black
+            isHolePixel = (outsideBlack && gray[p] <= darkHoleInWhiteThresh) || (insideBlack && gray[p] >= brightHoleThresh + 20);
+          }
+
+          if (!isHolePixel) continue;
+
+          // Flood-fill candidate pellet hole
+          let head = 0, tail = 0;
+          queue[tail++] = p;
+          holeVisited[p] = 1;
+          let area = 0, sumX = 0, sumY = 0;
+          let minX = x, maxX = x, minY = y, maxY = y;
+
+          while (head < tail && area <= maxHoleArea * 1.4) {
+            const cur = queue[head++];
+            const cy = (cur / w) | 0;
+            const cx = cur - cy * w;
+            area++;
+            sumX += cx;
+            sumY += cy;
+            if (cx < minX) minX = cx;
+            if (cx > maxX) maxX = cx;
+            if (cy < minY) minY = cy;
+            if (cy > maxY) maxY = cy;
+
+            const neighbors = [cur - 1, cur + 1, cur - w, cur + w];
+            for (let k = 0; k < 4; k++) {
+              const nb = neighbors[k];
+              if (nb < 0 || nb >= len || holeVisited[nb]) continue;
+              const ny = (nb / w) | 0;
+              const nx = nb - ny * w;
+              if (nx < x0 || nx > x1 || ny < y0 || ny > y1) continue;
+              const nDist = Math.hypot(nx - bestBull.cx, ny - bestBull.cy);
+              const nIn = nDist < bestBull.rBlack - 1.5;
+              const nOut = nDist > bestBull.rBlack + 2.0;
+              let match = false;
+              if (state.lightingMode === 'backlit') {
+                match = (nIn && gray[nb] >= brightHoleThresh) || (nOut && gray[nb] <= darkHoleInWhiteThresh);
+              } else {
+                match = (nOut && gray[nb] <= darkHoleInWhiteThresh) || (nIn && gray[nb] >= brightHoleThresh + 20);
+              }
+              if (match) {
+                holeVisited[nb] = 1;
+                queue[tail++] = nb;
+              }
+            }
+          }
+
+          if (area >= minHoleArea && area <= maxHoleArea) {
+            const bw = maxX - minX + 1;
+            const bh = maxY - minY + 1;
+            const aspect = bw / bh;
+            const fillRatio = area / (bw * bh); // Circle fill ratio ~ 0.785
+            if (aspect >= 0.65 && aspect <= 1.55 && fillRatio >= 0.48) {
+              const areaErr = Math.abs(area - expectedHoleArea) / expectedHoleArea;
+              const circErr = Math.abs(fillRatio - 0.785);
+              const fitness = areaErr + circErr;
+              if (!bestHole || fitness < bestHole.fitness) {
+                const hx = sumX / area;
+                const hy = sumY / area;
+                bestHole = {
+                  hx,
+                  hy,
+                  hRad: Math.sqrt(area / Math.PI),
+                  fitness,
+                };
+              }
+            }
+          }
+        }
+      }
+
+      if (!bestHole) {
+        return {
+          foundTarget: true,
+          foundHole: false,
+          cx: bestBull.cx,
+          cy: bestBull.cy,
+          rBlack: bestBull.rBlack,
+          pxPerMm,
+        };
+      }
+
+      // Convert pixel offset to mm (invert Y so UP is positive / 12 o'clock)
+      const dx = (bestHole.hx - bestBull.cx) / pxPerMm;
+      const dy = -(bestHole.hy - bestBull.cy) / pxPerMm;
+      const r = Math.hypot(dx, dy);
+
+      return {
+        foundTarget: true,
+        foundHole: true,
+        cx: bestBull.cx,
+        cy: bestBull.cy,
+        rBlack: bestBull.rBlack,
+        pxPerMm,
+        hx: bestHole.hx,
+        hy: bestHole.hy,
+        hRad: bestHole.hRad,
+        dx,
+        dy,
+        r,
+      };
+    }
+
+    /**
+     * Continuous Auto-Scan State Machine:
+     * WAITING -> LOCKING (6 stable frames) -> CAPTURED -> SWAP_CARD
+     */
+    function handleScanStateMachine(res) {
+      if (res.foundTarget) {
+        el.cvScaleInfo.textContent = `Scale: ${res.pxPerMm.toFixed(1)} px/mm`;
+      } else {
+        el.cvScaleInfo.textContent = 'Scale: Align 30.5mm black';
+      }
+
+      if (state.scanState === 'SWAP_CARD') {
+        el.scanStateLabel.textContent = 'SWAP CARD (REMOVE TARGET)';
+        el.scanStateDot.className = 'w-2 h-2 rounded-full bg-emerald-400';
+        el.readyNextBtn.classList.remove('hidden');
+
+        if (!res.foundTarget) {
+          state.missingFrames++;
+          if (state.missingFrames >= 7) {
+            state.scanState = 'WAITING';
+            state.missingFrames = 0;
+            el.readyNextBtn.classList.add('hidden');
+            showToast('Ready for next paper target', 'cyan');
+          }
+        } else {
+          state.missingFrames = 0;
+        }
+        return;
+      }
+
+      if (res.foundTarget && res.foundHole) {
+        const previewScore = calculateIssfScore(res.r);
+        el.cvHoleInfo.textContent = `4.5mm Shot: ${previewScore.toFixed(1)} (r=${res.r.toFixed(1)}mm)`;
+
+        // Check stability against previous frame
+        if (
+          state.lastCandidate &&
+          Math.hypot(res.dx - state.lastCandidate.dx, res.dy - state.lastCandidate.dy) < 0.75
+        ) {
+          state.lockFrames++;
+        } else {
+          state.lockFrames = 1;
+        }
+        state.lastCandidate = res;
+        state.scanState = 'LOCKING';
+
+        el.scanStateLabel.textContent = `LOCKING... ${Math.min(100, Math.round((state.lockFrames / state.lockRequired) * 100))}%`;
+        el.scanStateDot.className = 'w-2 h-2 rounded-full bg-cyan-400 animate-ping';
+
+        if (state.lockFrames >= state.lockRequired) {
+          // Capture!
+          addShot(res.dx, res.dy, 'auto-cv');
+          triggerCaptureFlash();
+          state.scanState = 'SWAP_CARD';
+          state.lockFrames = 0;
+          state.missingFrames = 0;
+          el.readyNextBtn.classList.remove('hidden');
+        }
+      } else {
+        state.lockFrames = 0;
+        state.lastCandidate = null;
+        state.scanState = 'WAITING';
+        el.scanStateLabel.textContent = res.foundTarget ? 'TARGET LOCKED — SEEKING 4.5mm HOLE' : 'WAITING FOR TARGET';
+        el.scanStateDot.className = `w-2 h-2 rounded-full ${res.foundTarget ? 'bg-cyan-400' : 'bg-amber-400'} animate-pulse`;
+        el.cvHoleInfo.textContent = res.foundTarget ? 'Hole: Searching...' : 'Hole: --';
+      }
+    }
+
+    function triggerCaptureFlash() {
+      el.viewfinderWrap.classList.remove('capture-flash');
+      void el.viewfinderWrap.offsetWidth;
+      el.viewfinderWrap.classList.add('capture-flash');
+    }
+
+    /**
+     * Draws alignment guides (30.5mm & 45.5mm) + real-time CV lock overlay on the video feed.
+     */
+    function drawViewfinderOverlay(res, roiSize) {
+      const canvas = el.overlayCanvas;
+      const rect = el.viewfinderWrap.getBoundingClientRect();
+      const w = Math.floor(rect.width);
+      const h = Math.floor(rect.height);
+      if (canvas.width !== w || canvas.height !== h) {
+        canvas.width = w;
+        canvas.height = h;
+      }
+
+      const ctx = canvas.getContext('2d');
+      ctx.clearRect(0, 0, w, h);
+
+      const cx = w / 2;
+      const cy = h / 2;
+      const minDim = Math.min(w, h);
+      const guideBox = minDim * 0.72;
+      const blackGuideR = guideBox * 0.28;
+      const outerGuideR = blackGuideR * (ISSF.OUTER_1_RADIUS / ISSF.BLACK_RADIUS);
+
+      // Outer 45.5mm 1-ring guide
+      ctx.beginPath();
+      ctx.arc(cx, cy, outerGuideR, 0, Math.PI * 2);
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.25)';
+      ctx.setLineDash([6, 6]);
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Inner 30.5mm black bullseye alignment guide
+      ctx.beginPath();
+      ctx.arc(cx, cy, blackGuideR, 0, Math.PI * 2);
+      ctx.strokeStyle = res.foundTarget ? 'rgba(16, 185, 129, 0.85)' : 'rgba(34, 211, 238, 0.75)';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+
+      // Lock progress arc
+      if (state.scanState === 'LOCKING' && state.lockFrames > 0) {
+        const progress = Math.min(1, state.lockFrames / state.lockRequired);
+        ctx.beginPath();
+        ctx.arc(cx, cy, blackGuideR + 6, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * progress);
+        ctx.strokeStyle = '#10b981';
+        ctx.lineWidth = 4;
+        ctx.stroke();
+      }
+
+      // Map ROI coordinates to overlay canvas
+      const scaleToOverlay = guideBox / roiSize;
+      const roiLeft = cx - guideBox / 2;
+      const roiTop = cy - guideBox / 2;
+
+      if (res.foundTarget) {
+        const tx = roiLeft + res.cx * scaleToOverlay;
+        const ty = roiTop + res.cy * scaleToOverlay;
+        const tr = res.rBlack * scaleToOverlay;
+
+        // Detected bullseye outline
+        ctx.beginPath();
+        ctx.arc(tx, ty, tr, 0, Math.PI * 2);
+        ctx.strokeStyle = 'rgba(16, 185, 129, 0.9)';
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+
+        // Center dot
+        ctx.beginPath();
+        ctx.arc(tx, ty, 2.5, 0, Math.PI * 2);
+        ctx.fillStyle = '#10b981';
+        ctx.fill();
+
+        if (res.foundHole) {
+          const hx = roiLeft + res.hx * scaleToOverlay;
+          const hy = roiTop + res.hy * scaleToOverlay;
+          const hr = Math.max(5, res.hRad * scaleToOverlay);
+
+          ctx.beginPath();
+          ctx.arc(hx, hy, hr, 0, Math.PI * 2);
+          ctx.strokeStyle = '#22d3ee';
+          ctx.lineWidth = 2.5;
+          ctx.stroke();
+
+          // Crosshair on detected 4.5mm hole
+          ctx.beginPath();
+          ctx.moveTo(hx - hr - 4, hy);
+          ctx.lineTo(hx + hr + 4, hy);
+          ctx.moveTo(hx, hy - hr - 4);
+          ctx.lineTo(hx, hy + hr + 4);
+          ctx.strokeStyle = '#f59e0b';
+          ctx.lineWidth = 1.5;
+          ctx.stroke();
+        }
+      }
+    }
+
+    // =========================================================================
+    // 8. EVENT LISTENERS & INTERACTIONS
+    // =========================================================================
+
+    // Start / Stop Camera
+    el.startCameraHeroBtn.addEventListener('click', startCamera);
+    el.startStopCamBtn.addEventListener('click', () => {
+      if (state.cameraActive) stopCamera();
+      else startCamera();
+    });
+
+    // Toggle Camera Panel visibility
+    el.toggleCameraPanelBtn.addEventListener('click', () => {
+      const hidden = el.cameraPanel.classList.toggle('hidden');
+      el.toggleCameraPanelBtn.textContent = hidden ? 'Show Scanner' : 'Hide Scanner';
+    });
+
+    // Snap / Force Capture current candidate
+    el.snapCaptureBtn.addEventListener('click', () => {
+      if (state.lastCandidate && state.lastCandidate.foundHole) {
+        addShot(state.lastCandidate.dx, state.lastCandidate.dy, 'manual-snap');
+        triggerCaptureFlash();
+        state.scanState = 'SWAP_CARD';
+        state.lockFrames = 0;
+        el.readyNextBtn.classList.remove('hidden');
+      } else {
+        showToast('No 4.5mm hole detected yet — adjust lighting or sensitivity', 'amber');
+      }
+    });
+
+    // Ready for Next Card
+    el.readyNextBtn.addEventListener('click', () => {
+      state.scanState = 'WAITING';
+      state.lockFrames = 0;
+      state.missingFrames = 0;
+      el.readyNextBtn.classList.add('hidden');
+      showToast('Scanner armed for next target', 'cyan');
+    });
+
+    // Demo Scan (realistic 10m Air Rifle shot distribution around center)
+    el.demoScanBtn.addEventListener('click', () => {
+      // Box-Muller Gaussian distribution (sigma ~ 2.1mm, realistic club/match shooter)
+      const u1 = Math.max(1e-6, Math.random());
+      const u2 = Math.random();
+      const z0 = Math.sqrt(-2.0 * Math.log(u1)) * Math.cos(2.0 * Math.PI * u2);
+      const z1 = Math.sqrt(-2.0 * Math.log(u1)) * Math.sin(2.0 * Math.PI * u2);
+      const dx = z0 * 2.1 + 0.35; // slight realistic sight bias
+      const dy = z1 * 2.1 + 0.25;
+      addShot(dx, dy, 'demo');
+    });
+
+    // Lighting Mode Toggle
+    el.modeBacklitBtn.addEventListener('click', () => {
+      state.lightingMode = 'backlit';
+      el.modeBacklitBtn.className = 'px-2.5 py-1 rounded-md text-xs font-semibold bg-cyan-600 text-white transition';
+      el.modeDarkBgBtn.className = 'px-2.5 py-1 rounded-md text-xs font-semibold text-slate-400 hover:text-white transition';
+    });
+    el.modeDarkBgBtn.addEventListener('click', () => {
+      state.lightingMode = 'darkbg';
+      el.modeDarkBgBtn.className = 'px-2.5 py-1 rounded-md text-xs font-semibold bg-cyan-600 text-white transition';
+      el.modeBacklitBtn.className = 'px-2.5 py-1 rounded-md text-xs font-semibold text-slate-400 hover:text-white transition';
+    });
+
+    // Sensitivity Slider
+    el.sensitivitySlider.addEventListener('input', (e) => {
+      state.sensitivity = Number(e.target.value);
+      el.sensitivityVal.textContent = `${state.sensitivity}%`;
+    });
+
+    // Hardware Torch Toggle
+    el.torchBtn.addEventListener('click', async () => {
+      if (!state.videoTrack) return;
+      try {
+        state.torchOn = !state.torchOn;
+        await state.videoTrack.applyConstraints({ advanced: [{ torch: state.torchOn }] });
+        el.torchBtn.textContent = `🔦 Torch: ${state.torchOn ? 'ON' : 'OFF'}`;
+      } catch (e) {
+        showToast('Torch not supported on this device', 'amber');
+      }
+    });
+
+    // Hardware Zoom Slider
+    el.zoomSlider.addEventListener('input', async (e) => {
+      if (!state.videoTrack) return;
+      const val = Number(e.target.value);
+      el.zoomVal.textContent = `${val.toFixed(1)}x`;
+      try {
+        await state.videoTrack.applyConstraints({ advanced: [{ zoom: val }] });
+      } catch (err) {
+        // Ignore zoom constraint errors
+      }
+    });
+
+    // Target Zoom Controls
+    document.querySelectorAll('.target-zoom-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        state.targetZoom = Number(btn.dataset.zoom);
+        document.querySelectorAll('.target-zoom-btn').forEach(b => {
+          b.className = 'target-zoom-btn px-2 py-1 rounded-md text-slate-400 hover:text-white';
+        });
+        btn.className = 'target-zoom-btn px-2 py-1 rounded-md bg-cyan-600 text-white font-bold';
+        drawTargetPlot();
+      });
+    });
+
+    // Manual Tap-to-Add Mode
+    el.manualModeBtn.addEventListener('click', () => {
+      state.manualMode = !state.manualMode;
+      el.manualModeBtn.textContent = `+ Tap to Add: ${state.manualMode ? 'ON' : 'OFF'}`;
+      el.manualModeBtn.className = state.manualMode
+        ? 'px-2.5 py-1.5 rounded-lg bg-cyan-600 text-white border border-cyan-400 text-xs font-bold transition'
+        : 'px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-semibold text-slate-300 transition';
+      el.manualHintBadge.classList.toggle('hidden', !state.manualMode);
+    });
+
+    // Click / Tap on Target Canvas to plot a shot in Manual Mode
+    el.targetCanvas.addEventListener('click', (e) => {
+      if (!state.manualMode) return;
+      const rect = el.targetCanvas.getBoundingClientRect();
+      const x = e.clientX - rect.left;
+      const y = e.clientY - rect.top;
+      const size = rect.width;
+      const viewDiamMm = 52.0 / state.targetZoom;
+      const pxPerMm = size / viewDiamMm;
+      const dx = (x - size / 2) / pxPerMm;
+      const dy = -(y - size / 2) / pxPerMm;
+      addShot(dx, dy, 'manual-tap');
+    });
+
+    // Shot Table Row Selection & Delete
+    el.shotTableBody.addEventListener('click', (e) => {
+      const delBtn = e.target.closest('.del-shot-btn');
+      if (delBtn) {
+        const id = Number(delBtn.dataset.del);
+        state.shots = state.shots.filter(s => s.id !== id);
+        if (state.selectedShotId === id) {
+          state.selectedShotId = state.shots.length ? state.shots[state.shots.length - 1].id : null;
+        }
+        updateAllUI();
+        showToast('Shot deleted', 'amber');
+        return;
+      }
+
+      const row = e.target.closest('.shot-row');
+      if (row) {
+        state.selectedShotId = Number(row.dataset.id);
+        updateAllUI();
+      }
+    });
+
+    // Undo Last Shot
+    el.undoBtn.addEventListener('click', () => {
+      if (state.shots.length === 0) return;
+      state.shots.pop();
+      state.selectedShotId = state.shots.length ? state.shots[state.shots.length - 1].id : null;
+      updateAllUI();
+      showToast('Last shot undone', 'amber');
+    });
+
+    // Clear Session Modal
+    el.clearBtn.addEventListener('click', () => {
+      if (state.shots.length === 0) return;
+      el.confirmModal.classList.remove('hidden');
+      el.confirmModal.classList.add('flex');
+    });
+    el.cancelClearBtn.addEventListener('click', () => {
+      el.confirmModal.classList.add('hidden');
+      el.confirmModal.classList.remove('flex');
+    });
+    el.confirmClearBtn.addEventListener('click', () => {
+      state.shots = [];
+      state.selectedShotId = null;
+      el.confirmModal.classList.add('hidden');
+      el.confirmModal.classList.remove('flex');
+      updateAllUI();
+      showToast('Session cleared', 'rose');
+    });
+
+    // Export CSV
+    el.exportCsvBtn.addEventListener('click', () => {
+      if (state.shots.length === 0) {
+        showToast('No shots to export', 'amber');
+        return;
+      }
+      const header = 'Shot,DecimalScore,IntScore,InnerTen,Radius_mm,dx_mm,dy_mm,ClockDirection,Source\n';
+      const rows = state.shots.map((s, idx) =>
+        `${idx + 1},${s.score.toFixed(1)},${s.intScore},${s.isX ? 'X' : ''},${s.r.toFixed(2)},${s.dx.toFixed(2)},${s.dy.toFixed(2)},${s.clockStr},${s.source}`
+      ).join('\n');
+
+      const blob = new Blob([header + rows], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `issf_10m_session_${new Date().toISOString().slice(0, 10)}.csv`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      showToast('Session exported to CSV', 'emerald');
+    });
+
+    // Redraw target cleanly on window resize
+    window.addEventListener('resize', () => {
+      drawTargetPlot();
+    });
+
+    // Initial Render
+    window.onload = () => {
+      updateAllUI();
+    };
+  </script>
+</body>
+</html>
